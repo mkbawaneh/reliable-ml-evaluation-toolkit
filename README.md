@@ -1,52 +1,76 @@
-# Reliable ML Evaluation Toolkit — Starter v0.2
+# Reliable ML Evaluation Toolkit — v0.3
 
-A small, inspectable Python project for evaluating **binary multi-label classification** predictions using per-label AUROC, average precision (AP), prevalence, and macro averages. This project intentionally contains **no trained model, no patient images, and no thesis data**.
+An inspectable Python utility for evaluating saved binary multi-label classification predictions using per-label AUROC, average precision (AP), prevalence, and macro averages. The repository contains synthetic examples, not patient images, trained models, or unpublished thesis data.
 
-## What it does
+## Quick start
 
-- Checks input shapes, numeric validity, binary ground-truth labels, and score range.
-- Computes per-label AUROC and AP through scikit-learn.
-- Marks undefined metrics as `null` (`None` in Python) rather than inventing values.
-- Reports how many labels contributed to each macro average.
-- Includes deterministic synthetic data and small unit tests.
-
-## Environment and commands
-
-**Where:** a terminal on your own computer, in the extracted project directory. Tested in an isolated container with Python 3.13.5, NumPy 2.3.5, scikit-learn 1.8.0. Not yet tested on your Mac.
-
-macOS or Linux:
+From the repository directory, create an isolated Python environment:
 
 ```bash
-cd /path/to/reliable_ml_evaluation_toolkit
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+python -m pip check
 python -m unittest -v
-python demo.py
+python make_example.py --output-dir example-data
+python cli.py --predictions example-data/predictions.npz --manifest example-data/manifest.json --output report.json
 ```
 
-Replace `/path/to/` with the actual unzipped directory; do not type it literally. Installation requires package downloads unless dependencies are already available.
+On Windows, use the virtual environment's `Scripts\python.exe` instead of activating the POSIX environment. The synthetic example directory and the report must not already exist; use fresh output names when repeating the demonstration.
 
-**Verification:** `python -m unittest -v` should report all tests as `OK`; `python demo.py` should print `SYNTHETIC DEMO ONLY` and metrics for 14 labels. A failed test means the starter needs investigation before sharing it as a verified portfolio artifact.
+The hand-constructed example contains four synthetic samples and three labels. Expected macro AUROC = 0.75 (one valid label) and macro AP = 11/12 (two valid labels). The all-negative label has both metrics represented as JSON `null`; the all-positive label has AP=1 and undefined AUROC.
 
-## Important methodological limits
+The original v0.2 Python API remains available in `metrics.py`. Run `python demo.py` for its separate deterministic synthetic example.
 
-- This code uses a **macro unweighted mean across valid labels**, not an average over all 14 if some labels have undefined metrics. Inspect `n_valid_*_labels`.
-- AUROC is undefined without both positive and negative observations. AP is marked undefined when there are no positives; all-positive labels have AP=1 but undefined AUROC.
-- The scoring array must contain probabilities in [0, 1] (not logits). Do not apply a sigmoid here if the probabilities have already been computed.
-- This is an engineering unit-test demonstration, not independent experimental validation, a clinical tool, a model comparison, or evidence of diagnostic accuracy.
-- No dataset splitting, bootstrapping, confidence intervals, class calibration, group-level leakage audit, or real benchmark is implemented yet.
-- Before using genuine research data, document the source, license, split, version, seed, operating environment, model checkpoint, and evaluation protocol. Never publish private research data or unapproved results.
+## Input contract (schema version 1)
 
-## Next milestone (not implemented)
+The NPZ file must contain exactly these four arrays:
 
-Add a CLI for evaluating **approved public** saved test predictions with a manifest and provenance checks. Do not make any claims about research novelty or performance until those experiments are actually executed and reviewed.
+| Key | Shape | Type |
+| --- | --- | --- |
+| y_true | (N, L) | Binary numeric 0/1 |
+| y_score | (N, L) | Real numeric probabilities in [0, 1] |
+| label_names | (L,) | Unique, nonempty, trimmed Unicode strings |
+| sample_ids | (N,) | Unique, nonempty, trimmed Unicode strings |
 
-## v0.2 additional quality checks
+N and L must be positive. The input producer must ensure the rows and columns correspond to the provided identifiers and label names. The tool checks shapes, uniqueness and value validity; it cannot establish semantic alignment of externally supplied arrays. It does not accept object arrays/pickle or logits. The archive is limited to 64 MiB on disk and 256 MiB uncompressed; the JSON manifest is limited to 64 KiB. These are simple size guards, not a sandbox for hostile archives. Only evaluate trusted, authorized input.
 
-- Exact independently known, non-perfect ranking case (AUROC=0.75, AP=5/6).
-- Tied-score baseline (AUROC=0.5 and AP=prevalence=0.5).
-- Validation of all-positive/all-negative labels, duplicate label names, non-finite scores, and zero-length arrays.
-- Deterministic synthetic demonstration checked on repeated calls.
+The manifest must be a UTF-8 JSON object, with these fields (no additional keys except optional `dataset_license` for synthetic input):
 
-**Important:** Tests are verification examples only. No calibration, confidence intervals, missing label masks, external benchmark, or model training is implemented. Claims about learned model performance, clinical utility, or superiority remain unsupported.
+```json
+{
+  "schema_version": 1,
+  "data_kind": "synthetic",
+  "dataset_source": "Description of the synthetic generator",
+  "dataset_version": "1",
+  "split": "synthetic_demo",
+  "model_id": "No model; synthetic demonstration",
+  "score_type": "probability",
+  "prediction_sha256": "REPLACE_WITH_ACTUAL_64_CHARACTER_LOWERCASE_HEX_SHA256"
+}
+```
+
+For approved public data, set `data_kind` to `public` and include a nonempty `dataset_license` documenting the applicable license or usage terms. Public availability is not equivalent to permission to redistribute. The example generator computes the actual SHA-256 automatically. For an approved external file, compute the hash of that file and record its genuine metadata; do not label private research data as public.
+
+The CLI verifies the SHA-256 of the exact bytes it evaluates and checks the manifest structure and allowed values. This detects mismatch or corruption relative to the declared hash; it does not authenticate the source, prove authorization, or independently verify provenance claims.
+
+## Report and failure behavior
+
+The strict JSON report includes schema and tool versions, Python and dependency versions, declared provenance, verified prediction checksum, methodological limits, and metrics including valid-label counts. Sample identifiers and raw predictions are not copied into the report; label names and user-supplied manifest strings are included, so review these before any sharing.
+
+On invalid input or an existing output path, the CLI exits with a nonzero code and a diagnostic on stderr. It refuses to overwrite existing files. Do not treat failed/partial output from an interrupted or failed write as valid.
+
+## Methodological limits
+
+- Macro means are unweighted across **valid labels**, not necessarily all labels. Inspect both valid-label counts.
+- AUROC is undefined unless both classes are present. This toolkit explicitly marks AP undefined when positives are absent; AP is 1 when all observations are positive. These are declared evaluation conventions.
+- Use probabilities in [0, 1], not logits; the tool checks range and declaration, not actual probability calibration.
+- No dataset splitting, leakage audit, patient-level grouping, calibration, confidence intervals, missing-label masks, training, or external benchmark is implemented.
+- Unit tests and synthetic examples are engineering verification, not proof of clinical utility, research novelty or model superiority.
+- Do not upload private research material, patient data, credentials, or unapproved results. Before use in research, establish authorized source data, split, sample alignment, model revision and evaluation protocol independently.
+
+## Verification history
+
+v0.2 was verified on macOS / Apple Silicon by the owner (Python 3.13.9, NumPy 2.5.5, scikit-learn 1.10.0, all 11 original tests passed), documented in [issue #1](https://github.com/mkbawaneh/reliable-ml-evaluation-toolkit/issues/1).
+
+v0.3 adds CLI acceptance tests and a GitHub Actions workflow for Python 3.12 and 3.13. Review actual workflow results before claiming CI success. This branch is a release candidate, not a released version or externally validated research artifact.
